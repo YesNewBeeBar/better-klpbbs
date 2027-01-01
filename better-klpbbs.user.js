@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         苦力怕论坛增强 (Better KLPBBS)
 // @namespace    https://github.com/YesNewBeeBar/better-klpbbs
-// @version      1.0.2
+// @version      1.0.3
 // @description  手机端苦力怕论坛增强：铁粒游乐场入口、自动签到、发帖/回帖高级工具栏、页面主题色、游乐场滚动修复
 // @author       YesNewBeeBar
 // @match        https://klpbbs.com/*
@@ -35,7 +35,7 @@
     '.comiis_gobtn_box ul li span .klp-better-ico{width:100%;height:100%}',
     '.klp-better-accent-label{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
 
-    '.klp-better-panel{box-sizing:border-box;margin:8px 14px 12px;padding:8px 10px 4px;border-radius:12px;background:var(--kt-soft,#f2f3f5);color:var(--kt-text,#1f2329);font-size:13px;line-height:1.4;max-height:42vh;overflow:auto;-webkit-overflow-scrolling:touch}',
+    '.klp-better-panel{box-sizing:border-box;margin:8px 14px 12px;padding:8px 10px 4px;border-radius:12px;background:var(--kt-soft,#f2f3f5);color:var(--kt-text,#1f2329);font-size:13px;line-height:1.4;max-height:none;overflow:visible;clear:both;position:relative;z-index:2}',
     '.klp-better-panel[hidden]{display:none!important}',
     '.klp-better-panel-hd{display:flex;align-items:center;justify-content:space-between;margin:2px 2px 8px;font-size:12px;color:var(--kt-text-2,#4e5969)}',
     '.klp-better-panel-hd b{font-weight:600;color:var(--kt-text,#1f2329)}',
@@ -50,7 +50,8 @@
     '.klp-better-toast.is-show{opacity:1;transform:translateX(-50%) translateY(0)}',
 
     'html[data-klp-better-accent] .comiis_sidenv_box .sidenv_li li i{color:var(--klp-accent)!important}',
-    'html[data-klp-better-accent] #comiis_foot_memu li a i{color:var(--klp-accent)!important}',
+    'html[data-klp-better-accent] #comiis_foot_memu li:not(.comiis_fbigbtn) a i{color:var(--klp-accent)!important}',
+    'html[data-klp-better-accent] #comiis_foot_memu li.comiis_fbigbtn a i,html[data-klp-better-accent] #comiis_foot_memu li.comiis_fbigbtn a i.foot_btn{color:#fff!important}',
     'html[data-klp-better-accent] .comiis_post_ico a i{color:var(--klp-accent)!important}',
     'html[data-klp-better-accent] .comiis_bbs_show h2 code:before{background:var(--klp-accent)!important}'
   ].join('\n');
@@ -684,7 +685,22 @@
       var toolbarCard = advItem.closest('.comiis_post_ico');
       if (toolbarCard) panelAnchor = toolbarCard;
     }
-    if (panelAnchor.closest && panelAnchor.closest('.swiper-wrapper')) {
+    // 找到工具栏上方最近的「会裁切内容」的容器（Swiper、固定高度的卡片等），
+    // 把展开面板放到它外面，避免只能看到前几行。
+    var form = ta.closest ? ta.closest('form') : null;
+    if (form && advItem && form.contains(advItem)) {
+      var clip = null;
+      var node = advItem;
+      while (node && node !== form) {
+        var cs = window.getComputedStyle ? window.getComputedStyle(node) : null;
+        if (cs) {
+          var ov = (cs.overflowY || '') + ' ' + (cs.overflowX || '');
+          if (/(hidden|auto|scroll|clip)/.test(ov)) clip = node;
+        }
+        node = node.parentNode;
+      }
+      if (clip && clip.parentNode) panelAnchor = clip;
+    } else if (panelAnchor.closest && panelAnchor.closest('.swiper-wrapper')) {
       var swiperBox = panelAnchor.closest('.swiper-container');
       if (swiperBox) panelAnchor = swiperBox;
     }
