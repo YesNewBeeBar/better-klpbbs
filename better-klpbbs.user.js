@@ -205,6 +205,7 @@
           '<span class="klp-better-accent-label">主题色：' + accentName(readAccent()) + '</span></a>';
         colorLi.querySelector('a').addEventListener('click', function (e) {
           e.preventDefault();
+          e.stopPropagation();
           cycleAccent();
         });
         anchorLi.parentNode.insertBefore(colorLi, anchorLi.nextSibling);
@@ -656,6 +657,8 @@
     }
     more.classList.add('klp-better-more');
     more.setAttribute('aria-expanded', 'false');
+    if (more.getAttribute('aria-label')) more.setAttribute('aria-label', '更多功能');
+    if (more.getAttribute('title')) more.setAttribute('title', '更多功能');
     if (more.tagName === 'A') more.setAttribute('href', 'javascript:;');
     if (more.tagName === 'BUTTON') more.setAttribute('type', 'button');
 
@@ -674,6 +677,18 @@
     advItem.parentNode.insertBefore(more, advItem.nextSibling);
     panelAnchor.parentNode.insertBefore(panel, panelAnchor.nextSibling);
 
+    // 手机端工具栏可能是一个 Swiper：新增一项后让它重新计算宽度/数量
+    function refreshSwiper() {
+      try {
+        var sw = more.closest ? more.closest('.swiper-container') : null;
+        if (!sw) return;
+        var inst = sw.swiper || sw._swiper;
+        if (inst && typeof inst.update === 'function') inst.update();
+      } catch (err) {}
+    }
+    refreshSwiper();
+    setTimeout(refreshSwiper, 80);
+
     function paint() {
       more.setAttribute('aria-expanded', panel.hidden ? 'false' : 'true');
     }
@@ -681,6 +696,7 @@
     more.addEventListener('click', function (e) {
       e.preventDefault();
       e.stopPropagation();
+      if (e.stopImmediatePropagation) e.stopImmediatePropagation();
       panel.hidden = !panel.hidden;
       paint();
       if (!panel.hidden && panel.scrollIntoView) {
@@ -741,6 +757,10 @@
     var CONFIG = {
       SIGN_URL: 'https://klpbbs.com/k_misign-sign.html',
       HOME_URL: 'https://klpbbs.com/',
+      FORMHASH_URLS: [
+        'https://klpbbs.com/forum.php?mod=forumdisplay&fid=41&mobile=2',
+        'https://klpbbs.com/'
+      ],
 
       RUSH: {
         ENABLED: true,
@@ -927,6 +947,8 @@
       if (m) return m[1];
       m = html.match(/name=["']formhash["'][^>]*value=["']([0-9a-zA-Z]{8})["']/i);
       if (m) return m[1];
+      m = html.match(/formhash\s*=\s*['"]([0-9a-zA-Z]{8})['"]/i);
+      if (m) return m[1];
       m = html.match(/formhash=([0-9a-zA-Z]{8})/i);
       if (m) return m[1];
       return null;
@@ -944,13 +966,22 @@
       var domFh = formhashFromHtml(document.documentElement.innerHTML);
       if (domFh) { cachedFormhash = domFh; return Promise.resolve(domFh); }
 
-      log('当前页面没有 formhash，正在抓取首页…');
-      return request(CONFIG.HOME_URL).then(function (res) {
-        var fh2 = formhashFromHtml(res.text);
-        if (!fh2) throw new Error('拿不到 formhash，可能未登录论坛');
-        cachedFormhash = fh2;
-        return fh2;
-      });
+      log('当前页面没有 formhash，正在抓取版块页/首页…');
+      var urls = CONFIG.FORMHASH_URLS && CONFIG.FORMHASH_URLS.length ? CONFIG.FORMHASH_URLS : [CONFIG.HOME_URL];
+      var tryUrl = function (idx) {
+        if (idx >= urls.length) {
+          return Promise.reject(new Error('拿不到 formhash，可能未登录论坛'));
+        }
+        return request(urls[idx]).then(function (res) {
+          var fh2 = formhashFromHtml(res.text);
+          if (fh2) {
+            cachedFormhash = fh2;
+            return fh2;
+          }
+          return tryUrl(idx + 1);
+        });
+      };
+      return tryUrl(0);
     }
 
     function looksLoggedOut() {
