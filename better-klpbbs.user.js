@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         苦力怕论坛增强 (Better KLPBBS)
 // @namespace    https://github.com/YesNewBeeBar/better-klpbbs
-// @version      1.0.4
-// @description  手机端苦力怕论坛增强：铁粒游乐场入口、自动签到、发帖/回帖高级工具栏、页面主题色、游乐场滚动修复
+// @version      1.1.0
+// @description  手机端苦力怕论坛增强：铁粒游乐场入口、自动签到、发帖/回帖高级工具栏、页面主题色、游乐场滚动修复、回复提醒（帖子/引用/楼中楼）、强制切换手机/电脑界面
 // @author       YesNewBeeBar
 // @match        https://klpbbs.com/*
 // @match        https://www.klpbbs.com/*
@@ -26,6 +26,11 @@
   var ACCENT_KEY = 'klp_better_accent';
   var GAMEPAD_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 7h10a5 5 0 0 1 4.8 6.4l-.9 3a2.6 2.6 0 0 1-4.4 1L15 16H9l-1.5 1.4a2.6 2.6 0 0 1-4.4-1l-.9-3A5 5 0 0 1 7 7Z"/><path d="M8 10v3M6.5 11.5h3M15.5 11h.01M17.5 13h.01"/></svg>';
   var PALETTE_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18h1.5a2.5 2.5 0 0 0 0-5H12a2 2 0 0 1 0-4h4a5 5 0 0 0 5-5 4.5 4.5 0 0 0-9-4Z"/><circle cx="7.5" cy="10.5" r="1"/><circle cx="10.5" cy="6.5" r="1"/><circle cx="15" cy="7" r="1"/></svg>';
+  var BELL_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9"/><path d="M10 21h4"/></svg>';
+  var REFRESH_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v7h-7"/></svg>';
+  var DEVICE_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="14" height="10" rx="2"/><path d="M8 20h5M10.5 14v6"/><rect x="16" y="9" width="5" height="8" rx="1"/></svg>';
+  var notifyWatch = null;
+  var uiModeWatch = null;
 
   /* ===================== 基础样式 ===================== */
   var BASE_CSS = [
@@ -33,7 +38,8 @@
     '.klp-better-ico svg{width:26px;height:26px;display:block}',
     '.comiis_sidenv_box .sidenv_li li .klp-better-ico svg{width:21px;height:21px}',
     '.comiis_gobtn_box ul li span .klp-better-ico{width:100%;height:100%}',
-    '.klp-better-accent-label{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
+    '.klp-better-accent-label,.klp-better-notify-label,.klp-better-uimode-label{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
+    '.klp-better-drawer-space{height:120px;margin:0;padding:0;pointer-events:none}',
 
     '.klp-better-panel{box-sizing:border-box;margin:8px 14px 12px;padding:8px 10px 4px;border-radius:12px;background:var(--kt-soft,#f2f3f5);color:var(--kt-text,#1f2329);font-size:13px;line-height:1.4;max-height:none;overflow:visible;clear:both;position:relative;z-index:2}',
     '.klp-better-panel[hidden]{display:none!important}',
@@ -158,7 +164,7 @@
 
   /* ===================== 小提示 ===================== */
   var toastTimer = 0;
-  function toast(msg) {
+  function toast(msg, onClick, ms) {
     if (!document.body) return;
     var el = document.getElementById('klp-better-toast');
     if (!el) {
@@ -169,9 +175,16 @@
       document.body.appendChild(el);
     }
     el.textContent = msg;
+    el.style.pointerEvents = onClick ? 'auto' : 'none';
+    el.style.cursor = onClick ? 'pointer' : 'default';
+    el.onclick = onClick || null;
     el.classList.add('is-show');
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(function () { el.classList.remove('is-show'); }, 1800);
+    toastTimer = setTimeout(function () {
+      el.classList.remove('is-show');
+      el.onclick = null;
+      el.style.pointerEvents = 'none';
+    }, ms || 1800);
   }
 
   /* ===================== 铁粒游乐场入口 & 主题色入口 ===================== */
@@ -212,7 +225,82 @@
         anchorLi.parentNode.insertBefore(colorLi, anchorLi.nextSibling);
       }
     }
+
+    if (!ul.querySelector('.klp-better-notify-toggle')) {
+      var notifyAfter = ul.querySelector('.klp-better-accent-item') ||
+        ul.querySelector('.klp-better-play-item');
+      if (notifyAfter) {
+        var notifyLi = document.createElement('li');
+        notifyLi.className = 'comiis_left_Touch klp-better-notify-toggle';
+        notifyLi.innerHTML = '<a href="javascript:;" class="comiis_left_Touch">' +
+          '<i class="klp-better-ico" style="color:#F59E0B;">' + BELL_SVG + '</i>' +
+          '<span class="klp-better-notify-label">回复提醒：开</span></a>';
+        notifyLi.querySelector('a').addEventListener('click', function (e) {
+          e.preventDefault();
+          e.stopPropagation();
+          if (notifyWatch) notifyWatch.toggle();
+        });
+        notifyAfter.parentNode.insertBefore(notifyLi, notifyAfter.nextSibling);
+
+        var checkLi = document.createElement('li');
+        checkLi.className = 'comiis_left_Touch klp-better-notify-check';
+        checkLi.innerHTML = '<a href="javascript:;" class="comiis_left_Touch">' +
+          '<i class="klp-better-ico" style="color:#3B82F6;">' + REFRESH_SVG + '</i>' +
+          '<span>检查新回复</span></a>';
+        checkLi.querySelector('a').addEventListener('click', function (e) {
+          e.preventDefault();
+          e.stopPropagation();
+          if (notifyWatch) notifyWatch.checkNow();
+        });
+        notifyLi.parentNode.insertBefore(checkLi, notifyLi.nextSibling);
+      }
+    }
+    if (!ul.querySelector('.klp-better-uimode-item')) {
+      var modeBefore = ul.querySelector('.klp-better-play-item') ||
+        ul.querySelector('.klp-better-accent-item') ||
+        ul.querySelector('.klp-better-notify-toggle');
+      var modeLi = document.createElement('li');
+      modeLi.className = 'comiis_left_Touch klp-better-uimode-item';
+      modeLi.innerHTML = '<a href="javascript:;" class="comiis_left_Touch">' +
+        '<i class="klp-better-ico" style="color:#0EA5E9;">' + DEVICE_SVG + '</i>' +
+        '<span class="klp-better-uimode-label">界面：跟随论坛</span></a>';
+      modeLi.querySelector('a').addEventListener('click', function (e) {
+        e.preventDefault();
+        e.stopPropagation();
+        if (uiModeWatch) uiModeWatch.cycle();
+      });
+      if (modeBefore) modeBefore.parentNode.insertBefore(modeLi, modeBefore);
+      else ul.appendChild(modeLi);
+    }
+    var spacer = ul.querySelector('.klp-better-drawer-space');
+    if (!spacer) {
+      spacer = document.createElement('li');
+      spacer.className = 'klp-better-drawer-space';
+      spacer.setAttribute('aria-hidden', 'true');
+    }
+    if (spacer !== ul.lastElementChild) ul.appendChild(spacer);
+    if (uiModeWatch && uiModeWatch.updateUI) uiModeWatch.updateUI();
+    if (notifyWatch && notifyWatch.updateUI) notifyWatch.updateUI();
     updateAccentLabels();
+  }
+
+  function injectDesktopEntries() {
+    var links = document.querySelector('#klp-side-links');
+    if (!links) return;
+    if (!links.querySelector('.klp-better-uimode-item')) {
+      var a = document.createElement('a');
+      a.className = 'k-nv klp-better-uimode-item';
+      a.href = 'javascript:;';
+      a.innerHTML = DEVICE_SVG.replace('<svg ', '<svg class="k-ic" width="18" height="18" ') +
+        '<span class="k-ellip klp-better-uimode-label">界面：跟随论坛</span>';
+      a.addEventListener('click', function (e) {
+        e.preventDefault();
+        e.stopPropagation();
+        if (uiModeWatch) uiModeWatch.cycle();
+      });
+      links.appendChild(a);
+    }
+    if (uiModeWatch && uiModeWatch.updateUI) uiModeWatch.updateUI();
   }
 
   function injectSheetEntry() {
@@ -758,9 +846,1363 @@
     });
   }
 
+  /* ===================== 回复通知补全 ===================== */
+  (function notifyWatchIIFE() {
+    'use strict';
+    // 不请求 home.php?mod=space&do=notice：GET 会把论坛提醒标成已读。
+    // 这里改为观察“我的帖子”回复数、帖子末页的引用/提及，以及 replyfloor 接口。
+
+    var STORE_KEY = 'klpbetter_notify_state';
+    var SEEN_KEY = 'klpbetter_notify_seen';
+    var HAS_GM = typeof GM_getValue === 'function' && typeof GM_setValue === 'function';
+    var T = {
+      threadsMs: 180000,
+      repliesMs: 300000,
+      floorMs: 240000,
+      firstMs: 300000,
+      extraMs: 600000,
+      loopMs: 20000,
+      batchFloor: 8,
+      batchFirst: 2,
+      maxThreads: 150,
+      maxPosts: 40,
+      maxFirst: 8,
+      requestTimeout: 20000
+    };
+    var pollBusy = false;
+    var eventsThisRun = 0;
+    var loopTimer = 0;
+    var pageUid = null;
+    var hiddenEvents = [];
+    var pageQueue = [];
+    var pageBusy = false;
+    var SITE = location.origin;
+
+    function makeState() {
+      return {
+        v: 1,
+        uid: '',
+        username: '',
+        enabled: true,
+        initialized: false,
+        threads: {},
+        posts: {},
+        firstQueue: [],
+        lastThreads: 0,
+        lastReplies: 0,
+        lastFloor: 0,
+        lastFirst: 0,
+        lastExtraThreads: 0,
+        lastExtraReplies: 0,
+        nextPageThreads: 2,
+        nextPageReplies: 2,
+        threadsHasMore: false,
+        repliesHasMore: false
+      };
+    }
+
+    function loadState() {
+      var s = null;
+      try {
+        s = HAS_GM ? GM_getValue(STORE_KEY, null) : JSON.parse(localStorage.getItem(STORE_KEY) || 'null');
+        if (typeof s === 'string') s = JSON.parse(s);
+      } catch (e) {
+        s = null;
+      }
+      if (!s || typeof s !== 'object' || s.v !== 1) s = makeState();
+      if (!s.threads || typeof s.threads !== 'object') s.threads = {};
+      if (!s.posts || typeof s.posts !== 'object') s.posts = {};
+      if (!Array.isArray(s.firstQueue)) s.firstQueue = [];
+      if (typeof s.enabled !== 'boolean') s.enabled = true;
+      if (typeof s.initialized !== 'boolean') s.initialized = false;
+      if (typeof s.uid !== 'string') s.uid = s.uid ? String(s.uid) : '';
+      if (typeof s.username !== 'string') s.username = '';
+      s.lastThreads = Number(s.lastThreads) || 0;
+      s.lastReplies = Number(s.lastReplies) || 0;
+      s.lastFloor = Number(s.lastFloor) || 0;
+      s.lastFirst = Number(s.lastFirst) || 0;
+      s.lastExtraThreads = Number(s.lastExtraThreads) || 0;
+      s.lastExtraReplies = Number(s.lastExtraReplies) || 0;
+      s.nextPageThreads = Number(s.nextPageThreads) || 2;
+      s.nextPageReplies = Number(s.nextPageReplies) || 2;
+      s.threadsHasMore = !!s.threadsHasMore;
+      s.repliesHasMore = !!s.repliesHasMore;
+      return s;
+    }
+
+    var state = loadState();
+
+    function saveState() {
+      try {
+        if (HAS_GM) GM_setValue(STORE_KEY, state);
+        else localStorage.setItem(STORE_KEY, JSON.stringify(state));
+      } catch (e) {}
+    }
+
+    function recentlyDelivered(key) {
+      if (!key) return false;
+      var seen = null;
+      try {
+        seen = HAS_GM ? GM_getValue(SEEN_KEY, null) : JSON.parse(localStorage.getItem(SEEN_KEY) || 'null');
+        if (typeof seen === 'string') seen = JSON.parse(seen);
+      } catch (e) {
+        seen = null;
+      }
+      if (!seen || typeof seen !== 'object') seen = {};
+      var now = Date.now();
+      var k = (state.uid || '') + ':' + key;
+      if (seen[k] && now - seen[k] < 86400000) return true;
+      seen[k] = now;
+      var keys = Object.keys(seen);
+      if (keys.length > 300) {
+        keys.sort(function (a, b) { return seen[a] - seen[b]; });
+        while (keys.length > 300) delete seen[keys.shift()];
+      }
+      try {
+        if (HAS_GM) GM_setValue(SEEN_KEY, seen);
+        else localStorage.setItem(SEEN_KEY, JSON.stringify(seen));
+      } catch (e) {}
+      return false;
+    }
+
+    function resetTracking(uid, username) {
+      var enabled = state.enabled !== false;
+      state = makeState();
+      state.enabled = enabled;
+      state.uid = uid || '';
+      state.username = username || '';
+      saveState();
+    }
+
+    function sleep(ms) {
+      return new Promise(function (resolve) { setTimeout(resolve, ms); });
+    }
+
+    function shortText(s, n) {
+      s = String(s == null ? '' : s).replace(/\s+/g, ' ').trim();
+      n = n || 100;
+      return s.length > n ? s.slice(0, n) + '…' : s;
+    }
+
+    function readPageUser() {
+      var html = '';
+      try { html = document.documentElement ? document.documentElement.innerHTML : ''; } catch (e) {}
+      var uid = '', hasVar = false, uname = '';
+      var m = html.match(/discuz_uid\s*=\s*['"](\d+)['"]/);
+      if (m) { hasVar = true; uid = m[1]; }
+      var um = html.match(/(?:^|[\s,;])username\s*=\s*['"]([^'"]*)['"]/);
+      if (um) uname = um[1];
+      if (!uname) {
+        try {
+          var el = document.querySelector('.comiis_sidenv_top .user_tit, .vwmy, #um .vwmy, .klp-user-name');
+          if (el) {
+            uname = (el.textContent || '').replace(/请登录|或注册|注册|早上好|中午好|下午好|晚上好|[!！]/g, '').trim();
+          }
+        } catch (e) {}
+      }
+      return { uid: uid, username: uname, hasVar: hasVar };
+    }
+
+    function usernameFromDoc(doc) {
+      if (!doc) return '';
+      var el = doc.querySelector('.vwmy, .klp-user-name, .klp-usermenu-name, #um .vwmy');
+      if (el) {
+        var t = (el.textContent || '').replace(/\s+/g, ' ').trim();
+        if (t && t.length < 40) return t;
+      }
+      if (state.uid) {
+        var a = doc.querySelector('a[href*="uid=' + state.uid + '"], a[href*="space-uid-' + state.uid + '.html"]');
+        if (a) {
+          var t2 = (a.textContent || '').replace(/\s+/g, ' ').trim();
+          if (t2 && t2.length < 30) return t2;
+        }
+      }
+      return '';
+    }
+
+    function ensureIdentity() {
+      if (pageUid === null) {
+        var cur = readPageUser();
+        pageUid = cur.hasVar ? cur.uid : '';
+        if (cur.hasVar && cur.uid === '0') return false;
+        if (cur.uid) {
+          if (state.uid && state.uid !== cur.uid) resetTracking(cur.uid, cur.username);
+          else {
+            state.uid = cur.uid;
+            if (cur.username && cur.username !== state.username) state.username = cur.username;
+          }
+          saveState();
+          return true;
+        }
+        return !!state.uid;
+      }
+      if (pageUid === '0') return false;
+      if (pageUid) {
+        if (!state.uid) {
+          state.uid = pageUid;
+          saveState();
+        }
+        return true;
+      }
+      return !!state.uid;
+    }
+
+    function fetchText(url, timeoutMs) {
+      return new Promise(function (resolve, reject) {
+        if (typeof fetch !== 'function') return reject(new Error('NO_FETCH'));
+        var ctl = typeof AbortController === 'function' ? new AbortController() : null;
+        var timer = ctl ? setTimeout(function () { ctl.abort(); }, timeoutMs || T.requestTimeout) : null;
+        fetch(url, {
+          method: 'GET',
+          credentials: 'include',
+          cache: 'no-store',
+          headers: { 'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8' },
+          signal: ctl ? ctl.signal : undefined
+        }).then(function (r) {
+          if (timer) clearTimeout(timer);
+          if (!r.ok) throw new Error('HTTP_' + r.status);
+          return r.text().then(function (text) {
+            resolve({ text: text, url: r.url || url });
+          });
+        }).catch(function (e) {
+          if (timer) clearTimeout(timer);
+          reject(e);
+        });
+      }).catch(function (err) {
+        if (typeof GM_xmlhttpRequest !== 'function') throw err;
+        return new Promise(function (resolve, reject) {
+          GM_xmlhttpRequest({
+            method: 'GET',
+            url: url,
+            timeout: timeoutMs || T.requestTimeout,
+            withCredentials: true,
+            onload: function (res) {
+              if (res.status >= 200 && res.status < 300) {
+                resolve({ text: res.responseText || '', url: url });
+              } else {
+                reject(new Error('HTTP_' + res.status));
+              }
+            },
+            onerror: function () { reject(new Error('GM_XHR_ERROR')); },
+            ontimeout: function () { reject(new Error('GM_XHR_TIMEOUT')); }
+          });
+        });
+      });
+    }
+
+    function makeDoc(html) {
+      try {
+        return new DOMParser().parseFromString(html, 'text/html');
+      } catch (e) {
+        return null;
+      }
+    }
+
+    function isAuthPage(doc) {
+      if (!doc) return false;
+      if (doc.querySelector('.klp-app-auth, #loginform, .klp-auth, .pg_logging')) return true;
+      var title = doc.title || '';
+      var body = doc.body ? (doc.body.textContent || '').slice(0, 500) : '';
+      return /登录\s*-|请先登录|请登录后/.test(title + ' ' + body);
+    }
+
+    function tidFromHref(href) {
+      try {
+        var u = new URL(href, SITE);
+        var tid = u.searchParams.get('ptid') || u.searchParams.get('tid');
+        if (tid) return tid;
+      } catch (e) {}
+      var m = String(href || '').match(/thread-(\d+)/);
+      return m ? m[1] : '';
+    }
+
+    function pidFromHref(href) {
+      try {
+        var u = new URL(href, SITE);
+        var pid = u.searchParams.get('pid');
+        if (pid) return pid;
+      } catch (e) {}
+      var m = String(href || '').match(/[?&]pid=(\d+)/);
+      return m ? m[1] : '';
+    }
+
+    function parseThreadCards(doc) {
+      var out = [];
+      if (!doc) return out;
+      var cards = doc.querySelectorAll('article.klp-tp, tr.klp-trow');
+      for (var i = 0; i < cards.length; i++) {
+        var card = cards[i];
+        var isRow = /(^|\s)klp-trow(\s|$)/.test(card.className || '');
+        var title = isRow ?
+          card.querySelector('.klp-trow-title a[href*="mod=viewthread"], .klp-trow-title a.xst[href]') :
+          card.querySelector('.klp-tp-title a[href]');
+        if (!title) continue;
+        var tid = tidFromHref(title.href);
+        if (!tid) continue;
+        var subject = (title.textContent || '').replace(/\s+/g, ' ').trim();
+        var replies = null;
+        if (isRow) {
+          var numCell = card.querySelector('td.num');
+          if (numCell) {
+            var replyLink = numCell.querySelector('a[href*="mod=viewthread"]');
+            var countEl = replyLink ? replyLink.querySelector('.k-mono') : numCell.querySelector('.k-mono');
+            if (countEl) {
+              var cm = (countEl.textContent || '').replace(/[^\d]/g, '');
+              if (cm) replies = parseInt(cm, 10);
+            }
+          }
+        } else {
+          var stats = card.querySelector('.klp-tp-stats');
+          if (stats) {
+            var sm = (stats.textContent || '').match(/(\d+)\s*回复/);
+            if (sm) replies = parseInt(sm[1], 10);
+          }
+        }
+        var pids = [];
+        var links = isRow ?
+          card.querySelectorAll('.klp-my-quotes a[href*="goto=findpost"]') :
+          card.querySelectorAll('.klp-tp-title a[href*="goto=findpost"], a.klp-prow-quote[href*="goto=findpost"]');
+        for (var j = 0; j < links.length; j++) {
+          var pid = pidFromHref(links[j].href);
+          if (pid && pids.indexOf(pid) < 0) pids.push(pid);
+        }
+        var lpA = isRow ?
+          card.querySelector('.klp-dot-sep a[href*="goto=lastpost"]') :
+          card.querySelector('.klp-tp-stats a[href*="goto=lastpost"]');
+        var lpSpan = lpA ? lpA.querySelector('span[title]') : null;
+        var lastpostKey = lpSpan ? (lpSpan.getAttribute('title') || '') : '';
+        if (!lastpostKey && lpA) {
+          var lpText = (lpA.textContent || '').replace(/\s+/g, ' ').trim();
+          if (/^\d{4}[-/]\d{1,2}[-/]\d{1,2}/.test(lpText)) lastpostKey = lpText;
+        }
+        out.push({ tid: tid, subject: subject, replies: replies, pids: pids, lastpostKey: lastpostKey });
+      }
+      return out;
+    }
+
+    function addPost(pid, tid, subject, fromStarter) {
+      if (!pid || !tid) return;
+      var p = state.posts[pid];
+      if (!p) {
+        p = state.posts[pid] = {
+          tid: tid,
+          subject: subject || '',
+          mine: true,
+          fromStarter: !!fromStarter,
+          lastReplyId: 0,
+          lastPage: 1,
+          asc: true,
+          initialized: false,
+          lastChecked: 0,
+          rank: 1e9,
+          page1SeenAt: 0,
+          added: Date.now()
+        };
+      } else {
+        p.mine = true;
+        if (subject && !p.subject) p.subject = subject;
+        if (fromStarter) p.fromStarter = true;
+      }
+    }
+
+    function ensureThread(t, mineFlag, trackPosts) {
+      var th = state.threads[t.tid];
+      if (!th) {
+        th = state.threads[t.tid] = {
+          replies: null,
+          subject: '',
+          mine: false,
+          lastSeenPid: 0,
+          firstPid: '',
+          lastpostKey: '',
+          page1SeenAt: 0,
+          order: 999,
+          seenAt: 0
+        };
+      }
+      if (t.subject) th.subject = t.subject;
+      if (mineFlag) th.mine = true;
+      if (mineFlag) th.order = t.order != null ? t.order : th.order;
+      th.seenAt = Date.now();
+      if (trackPosts && t.pids && t.pids.length) {
+        for (var i = 0; i < t.pids.length; i++) {
+          addPost(t.pids[i], t.tid, t.subject, false);
+          var p = state.posts[t.pids[i]];
+          if (p) {
+            p.rank = (t.order || 0) * 1000 + i;
+            p.page1SeenAt = Date.now();
+          }
+        }
+      }
+      return th;
+    }
+
+    function getMyPids(tid) {
+      var set = {};
+      var keys = Object.keys(state.posts);
+      for (var i = 0; i < keys.length; i++) {
+        var p = state.posts[keys[i]];
+        if (p && p.tid === tid && p.mine) set[keys[i]] = 1;
+      }
+      return set;
+    }
+
+    function isMePost(p) {
+      if (!p) return false;
+      if (state.uid && p.uid) return String(p.uid) === String(state.uid);
+      if (state.username && p.author) return p.author === state.username;
+      return false;
+    }
+
+    function isMeFloor(item) {
+      if (!item) return false;
+      if (state.uid && item.uid) return String(item.uid) === String(state.uid);
+      if (state.username && item.user) return item.user === state.username;
+      return false;
+    }
+
+    function parseThreadPosts(doc) {
+      var out = [];
+      if (!doc) return out;
+      var nodes = doc.querySelectorAll('.klp-post[id^="post_"]');
+      var myUid = state.uid ? String(state.uid) : '';
+      for (var i = 0; i < nodes.length; i++) {
+        var node = nodes[i];
+        var pid = node.id.slice(5);
+        if (!pid) continue;
+        var a = node.querySelector('.klp-author[href], .klp-floor-name a[href]');
+        var author = '', uid = '';
+        if (a) {
+          author = (a.textContent || '').replace(/\s+/g, ' ').trim();
+          var href = a.getAttribute('href') || '';
+          var um = href.match(/(?:space-uid-|uid=)(\d+)/);
+          if (um) uid = um[1];
+        }
+        var cel = node.querySelector('td.t_f, .t_f, #postmessage_' + pid + ', .klp-post-content');
+        var ownText = '', quoteText = '', quotePids = [], contentUids = [];
+        if (cel) {
+          var qlinks = cel.querySelectorAll('.quote a[href*="pid="], blockquote a[href*="pid="]');
+          for (var qi = 0; qi < qlinks.length; qi++) {
+            var qp = pidFromHref(qlinks[qi].href);
+            if (qp && quotePids.indexOf(qp) < 0) quotePids.push(qp);
+          }
+          var qnodes = cel.querySelectorAll('.quote, blockquote');
+          for (var qj = 0; qj < qnodes.length; qj++) {
+            quoteText += ' ' + (qnodes[qj].textContent || '');
+          }
+          var clone = cel.cloneNode(true);
+          var cq = clone.querySelectorAll('.quote, blockquote');
+          for (var cqi = cq.length - 1; cqi >= 0; cqi--) {
+            if (cq[cqi].parentNode) cq[cqi].parentNode.removeChild(cq[cqi]);
+          }
+          ownText = clone.textContent || '';
+          var links = clone.querySelectorAll('a[href*="uid="], a[href*="space-uid-"]');
+          for (var li = 0; li < links.length; li++) {
+            var lu = (links[li].getAttribute('href') || '').match(/(?:space-uid-|uid=)(\d+)/);
+            if (lu) contentUids.push(lu[1]);
+          }
+        }
+        out.push({
+          pid: pid,
+          uid: uid,
+          author: author,
+          ownText: shortText(ownText, 300),
+          quoteText: shortText(quoteText, 300),
+          quotePids: quotePids,
+          contentUids: contentUids,
+          isMe: !!myUid && uid === myUid
+        });
+      }
+      return out;
+    }
+
+    function makeFloorUrl(tid, pid, page) {
+      return SITE + '/plugin.php?id=replyfloor:index&tid=' + encodeURIComponent(tid) +
+        '&pid=' + encodeURIComponent(pid) + '&page=' + encodeURIComponent(page) + '&inajax=1';
+    }
+
+    function parseFloorFragment(text, page) {
+      var html = String(text || '');
+      var cm = html.match(/<!\[CDATA\[([\s\S]*?)\]\]>/);
+      if (cm) html = cm[1];
+      var doc = makeDoc(html);
+      var items = [];
+      var maxLink = 1;
+      if (doc) {
+        var lis = doc.querySelectorAll('.replyfloor_content_li');
+        for (var i = 0; i < lis.length; i++) {
+          var el = lis[i];
+          var idm = String(el.id || '').match(/(\d+)$/);
+          if (!idm) continue;
+          var a = el.querySelector('.replyfloor_content_user a[href]');
+          var user = a ? (a.textContent || '').replace(/\s+/g, ' ').trim() : '';
+          var uid = '';
+          if (a) {
+            var um = (a.getAttribute('href') || '').match(/(?:space-uid-|uid=)(\d+)/);
+            if (um) uid = um[1];
+          }
+          var tx = el.querySelector('.replyfloor_content_text');
+          var tm = el.querySelector('.replyfloor_content_time');
+          items.push({
+            id: parseInt(idm[1], 10),
+            uid: uid,
+            user: user,
+            text: shortText(tx ? tx.textContent : '', 200),
+            time: tm ? (tm.textContent || '').trim() : ''
+          });
+        }
+        var pgs = doc.querySelectorAll('.replyfloor_content_pager a[href*="page="], .replyfloor_content_pg a[href*="page="], .replyfloor_content_pgs a[href*="page="], .pg a[href*="page="]');
+        for (var j = 0; j < pgs.length; j++) {
+          var pm = (pgs[j].getAttribute('href') || '').match(/[?&]page=(\d+)/);
+          if (pm) {
+            var n = parseInt(pm[1], 10);
+            if (n > maxLink) maxLink = n;
+          }
+        }
+        var pagerRoot = doc.querySelector('.replyfloor_content_pager, .replyfloor_content_pgs');
+        if (pagerRoot) {
+          var totalM = (pagerRoot.textContent || '').match(/共\s*(\d+)\s*页/);
+          if (totalM) {
+            var total = parseInt(totalM[1], 10);
+            if (total > maxLink) maxLink = total;
+          }
+        }
+      }
+      var maxPage = Math.max(parseInt(page, 10) || 1, maxLink);
+      return { items: items, maxLink: maxLink, maxPage: maxPage };
+    }
+
+    async function fetchFloorPage(tid, pid, page) {
+      var res = await fetchText(makeFloorUrl(tid, pid, page));
+      return parseFloorFragment(res.text, page);
+    }
+
+    function postLink(tid, pid) {
+      return SITE + '/forum.php?mod=redirect&goto=findpost&ptid=' + encodeURIComponent(tid) +
+        '&pid=' + encodeURIComponent(pid);
+    }
+
+    function threadLink(tid) {
+      return SITE + '/forum.php?mod=viewthread&tid=' + encodeURIComponent(tid);
+    }
+
+    function queuePageEvent(ev) {
+      if (document.hidden) {
+        hiddenEvents.push(ev);
+        if (hiddenEvents.length > 20) hiddenEvents.shift();
+        return;
+      }
+      pageQueue.push(ev);
+      pumpPageQueue();
+    }
+
+    function pumpPageQueue() {
+      if (pageBusy || !pageQueue.length) return;
+      pageBusy = true;
+      var ev = pageQueue.shift();
+      var msg = '🔔 ' + ev.title + '：' + ev.text;
+      toast(msg, function () { location.href = ev.url; }, 6500);
+      setTimeout(function () {
+        pageBusy = false;
+        pumpPageQueue();
+      }, 6600);
+    }
+
+    document.addEventListener('visibilitychange', function () {
+      if (document.hidden) return;
+      while (hiddenEvents.length) pageQueue.push(hiddenEvents.shift());
+      pumpPageQueue();
+    });
+
+    function deliver(ev) {
+      if (!ev || !ev.title) return;
+      if (ev.key && recentlyDelivered(ev.key)) return;
+      eventsThisRun++;
+      try { console.log('[Better KLPBBS 回复提醒]', ev.title, ev.text); } catch (e) {}
+      try { if (navigator.vibrate) navigator.vibrate([110, 60, 110]); } catch (e) {}
+      var shown = false;
+      if (typeof GM_notification === 'function') {
+        try {
+          GM_notification({
+            title: '苦力怕论坛 · ' + ev.title,
+            text: ev.text,
+            timeout: 9000,
+            onclick: function () { location.href = ev.url; }
+          });
+          shown = true;
+        } catch (e) {}
+      }
+      if (!shown && typeof Notification === 'function' && Notification.permission === 'granted') {
+        try {
+          var n = new Notification('苦力怕论坛 · ' + ev.title, { body: ev.text, tag: ev.key || ('klp-better-' + Date.now()) });
+          n.onclick = function () {
+            try { window.focus(); } catch (e) {}
+            location.href = ev.url;
+            n.close();
+          };
+        } catch (e) {}
+      }
+      queuePageEvent(ev);
+    }
+
+    function quoteOrMention(post, myPids) {
+      if (post.isMe) return false;
+      if (state.username) {
+        if (post.quoteText && post.quoteText.indexOf(state.username) >= 0) return true;
+        if (post.ownText && post.ownText.indexOf('@' + state.username) >= 0) return true;
+      }
+      if (state.uid && post.contentUids && post.contentUids.indexOf(String(state.uid)) >= 0) return true;
+      for (var i = 0; i < post.quotePids.length; i++) {
+        if (myPids[post.quotePids[i]]) return true;
+      }
+      return false;
+    }
+
+    async function handleThreadIncrease(t, th, delta) {
+      var doc = null, posts = null;
+      try {
+        var res = await fetchText(SITE + '/forum.php?mod=redirect&goto=lastpost&tid=' + encodeURIComponent(t.tid) + '&mobile=no');
+        doc = makeDoc(res.text);
+        if (isAuthPage(doc)) throw new Error('AUTH');
+        posts = parseThreadPosts(doc);
+      } catch (e) {
+        if (e && e.message === 'AUTH') throw e;
+        if (th.mine) {
+          th.replies = t.replies;
+          th.seenAt = Date.now();
+          saveState();
+          deliver({
+            title: '帖子新回复',
+            text: '《' + shortText(th.subject || t.subject, 40) + '》有新回复（+' + delta + '）',
+            url: threadLink(t.tid),
+            key: 'thread:' + t.tid + ':' + t.replies
+          });
+          return;
+        }
+        th.replies = t.replies;
+        th.seenAt = Date.now();
+        return;
+      }
+
+      var fresh;
+      if (th.lastSeenPid) {
+        fresh = posts.filter(function (p) { return parseInt(p.pid, 10) > parseInt(th.lastSeenPid, 10); });
+      } else {
+        fresh = posts.slice(-Math.min(delta, posts.length));
+      }
+      var maxPid = th.lastSeenPid || 0;
+      for (var i = 0; i < posts.length; i++) {
+        var idn = parseInt(posts[i].pid, 10);
+        if (idn > maxPid) maxPid = idn;
+      }
+      fresh = fresh.filter(function (p) { return !p.isMe; });
+
+      var ev = null;
+      if (th.mine) {
+        if (fresh.length) {
+          var latest = fresh[fresh.length - 1];
+          ev = {
+            title: '帖子新回复',
+            text: '《' + shortText(th.subject || t.subject, 40) + '》' +
+              (delta > 1 ? '（+' + delta + '）' : '') + '：' +
+              shortText(latest.author, 16) + '：' + shortText(latest.ownText, 90),
+            url: postLink(t.tid, latest.pid),
+            key: 'thread:' + t.tid + ':' + latest.pid
+          };
+        }
+      } else {
+        var myPids = getMyPids(t.tid);
+        var matched = fresh.filter(function (p) { return quoteOrMention(p, myPids); });
+        if (matched.length) {
+          var lm = matched[matched.length - 1];
+          ev = {
+            title: '回复了你',
+            text: '《' + shortText(th.subject || t.subject, 40) + '》' +
+              shortText(lm.author, 16) + '：' + shortText(lm.ownText, 100),
+            url: postLink(t.tid, lm.pid),
+            key: 'quote:' + lm.pid
+          };
+        }
+      }
+
+      th.replies = t.replies;
+      th.lastSeenPid = maxPid;
+      th.seenAt = Date.now();
+      saveState();
+      if (ev) deliver(ev);
+    }
+
+    async function processThreadList(list, mineFlag, page) {
+      page = page || 1;
+      for (var i = 0; i < list.length; i++) {
+        var t = list[i];
+        if (!t || !t.tid) continue;
+        t.order = (page - 1) * 1000 + i;
+        var th = ensureThread(t, mineFlag, page === 1);
+        if (page === 1) th.page1SeenAt = Date.now();
+        if (t.replies == null) continue;
+        if (th.replies == null || typeof th.replies !== 'number') {
+          th.replies = t.replies;
+          th.lastpostKey = t.lastpostKey || '';
+          continue;
+        }
+        if (!state.initialized) {
+          th.replies = t.replies;
+          if (t.lastpostKey) th.lastpostKey = t.lastpostKey;
+          continue;
+        }
+        var countDelta = t.replies > th.replies ? t.replies - th.replies : 0;
+        var activityChanged = !!(t.lastpostKey && th.lastpostKey && t.lastpostKey !== th.lastpostKey);
+        if (countDelta > 0 || activityChanged) {
+          var delta = Math.max(1, countDelta);
+          try {
+            await handleThreadIncrease(t, th, delta);
+            await sleep(250);
+          } catch (e) {
+            if (e && e.message === 'AUTH') throw e;
+            saveState();
+            continue;
+          }
+        }
+        th.replies = t.replies;
+        if (t.lastpostKey) th.lastpostKey = t.lastpostKey;
+        saveState();
+      }
+      if (mineFlag) {
+        refillFirstQueue();
+      }
+      pruneState();
+      saveState();
+    }
+
+    function pruneState() {
+      var tids = Object.keys(state.threads);
+      if (tids.length > T.maxThreads) {
+        var nonPage1 = tids.filter(function (tid) { return !state.threads[tid].page1SeenAt; });
+        var page1 = tids.filter(function (tid) { return !!state.threads[tid].page1SeenAt; });
+        nonPage1.sort(function (a, b) { return (state.threads[a].seenAt || 0) - (state.threads[b].seenAt || 0); });
+        page1.sort(function (a, b) { return (state.threads[a].page1SeenAt || 0) - (state.threads[b].page1SeenAt || 0); });
+        var tOrdered = nonPage1.concat(page1);
+        var tExcess = tids.length - T.maxThreads;
+        for (var td = 0; td < tExcess && tOrdered.length; td++) delete state.threads[tOrdered.shift()];
+      }
+      var pids = Object.keys(state.posts);
+      if (pids.length > T.maxPosts) {
+        var lessImportant = function (a, b) {
+          var pa = state.posts[a], pb = state.posts[b];
+          var sa = pa.page1SeenAt || 0, sb = pb.page1SeenAt || 0;
+          if (sa !== sb) return sa - sb;
+          var ra = pa.rank == null ? 1e9 : pa.rank;
+          var rb = pb.rank == null ? 1e9 : pb.rank;
+          return rb - ra;
+        };
+        var nonStarters = pids.filter(function (pid) { return !state.posts[pid].fromStarter; });
+        var starters = pids.filter(function (pid) { return !!state.posts[pid].fromStarter; });
+        nonStarters.sort(lessImportant);
+        starters.sort(lessImportant);
+        var ordered = nonStarters.concat(starters);
+        var excess = pids.length - T.maxPosts;
+        for (var d = 0; d < excess && ordered.length; d++) delete state.posts[ordered.shift()];
+      }
+    }
+
+    async function fetchList(type, page) {
+      page = page || 1;
+      var url = SITE + '/forum.php?mod=guide&view=my&type=' + type + '&page=' + page + '&mobile=no';
+      var res = await fetchText(url);
+      var doc = makeDoc(res.text);
+      if (isAuthPage(doc)) throw new Error('AUTH');
+      var uname = usernameFromDoc(doc);
+      if (uname && uname !== state.username) {
+        state.username = uname;
+        saveState();
+      }
+      var items = parseThreadCards(doc);
+      var maxPage = page;
+      try {
+        var pgl = doc.querySelectorAll('.pgs a[href*="page="]');
+        for (var i = 0; i < pgl.length; i++) {
+          var pm = (pgl[i].getAttribute('href') || '').match(/[?&]page=(\d+)/);
+          if (pm) maxPage = Math.max(maxPage, parseInt(pm[1], 10));
+        }
+      } catch (e) {}
+      return { items: items, hasMore: maxPage > page || items.length >= 50 };
+    }
+
+    async function pollThreads() {
+      var res = await fetchList('thread', 1);
+      state.threadsHasMore = res.hasMore;
+      if (!res.hasMore) state.nextPageThreads = 2;
+      if (!state.lastExtraThreads) state.lastExtraThreads = Date.now();
+      await processThreadList(res.items, true, 1);
+      saveState();
+    }
+
+    async function pollReplies() {
+      var res = await fetchList('reply', 1);
+      state.repliesHasMore = res.hasMore;
+      if (!res.hasMore) state.nextPageReplies = 2;
+      if (!state.lastExtraReplies) state.lastExtraReplies = Date.now();
+      await processThreadList(res.items, false, 1);
+      state.initialized = true;
+      saveState();
+    }
+
+    async function pollThreadsExtra() {
+      if (!state.threadsHasMore) return;
+      var page = state.nextPageThreads || 2;
+      var res = await fetchList('thread', page);
+      await processThreadList(res.items, true, page);
+      if (!res.items.length || !res.hasMore) {
+        state.nextPageThreads = 2;
+        state.threadsHasMore = false;
+      } else {
+        state.nextPageThreads = page + 1;
+      }
+      saveState();
+    }
+
+    async function pollRepliesExtra() {
+      if (!state.repliesHasMore) return;
+      var page = state.nextPageReplies || 2;
+      var res = await fetchList('reply', page);
+      await processThreadList(res.items, false, page);
+      if (!res.items.length || !res.hasMore) {
+        state.nextPageReplies = 2;
+        state.repliesHasMore = false;
+      } else {
+        state.nextPageReplies = page + 1;
+      }
+      saveState();
+    }
+
+    function refillFirstQueue() {
+      var starters = 0;
+      var pkeys = Object.keys(state.posts);
+      for (var i = 0; i < pkeys.length; i++) {
+        if (state.posts[pkeys[i]].fromStarter) starters++;
+      }
+      if (starters >= T.maxFirst) {
+        state.firstQueue = [];
+        return;
+      }
+      state.firstQueue = state.firstQueue.filter(function (tid) {
+        var th = state.threads[tid];
+        return th && th.mine && !th.firstPid && (th.order || 0) < 1000;
+      });
+      var have = {};
+      for (var q = 0; q < state.firstQueue.length; q++) have[state.firstQueue[q]] = 1;
+      var tids = Object.keys(state.threads).filter(function (tid) {
+        var th = state.threads[tid];
+        return th.mine && !th.firstPid && !have[tid];
+      });
+      tids.sort(function (a, b) {
+        return (state.threads[a].order || 999) - (state.threads[b].order || 999);
+      });
+      var room = T.maxFirst - starters - state.firstQueue.length;
+      state.firstQueue = state.firstQueue.concat(tids.slice(0, Math.max(0, room)));
+    }
+
+    async function pollFirstPid(batch) {
+      var left = batch || T.batchFirst;
+      while (left-- > 0 && state.firstQueue.length) {
+        var tid = state.firstQueue[0];
+        var th = state.threads[tid];
+        if (!th) {
+          state.firstQueue.shift();
+          continue;
+        }
+        try {
+          var res = await fetchText(SITE + '/forum.php?mod=viewthread&tid=' + encodeURIComponent(tid) + '&page=1&mobile=no');
+          var doc = makeDoc(res.text);
+          if (isAuthPage(doc)) throw new Error('AUTH');
+          var first = doc.querySelector('.klp-post[id^="post_"]');
+          if (first) {
+            var pid = first.id.slice(5);
+            th.firstPid = pid;
+            addPost(pid, tid, th.subject, true);
+          }
+          state.firstQueue.shift();
+          saveState();
+          await sleep(300);
+        } catch (e) {
+          if (e && e.message === 'AUTH') throw e;
+          break;
+        }
+      }
+    }
+
+    function eventForFloor(p, fresh) {
+      var latest = fresh[0];
+      for (var i = 1; i < fresh.length; i++) {
+        if (fresh[i].id > latest.id) latest = fresh[i];
+      }
+      var subject = p.subject || (state.threads[p.tid] && state.threads[p.tid].subject) || '';
+      return {
+        title: '楼中楼回复',
+        text: (subject ? '《' + shortText(subject, 36) + '》' : '') +
+          (fresh.length > 1 ? '（' + fresh.length + ' 条）' : '') +
+          shortText(latest.user, 16) + '：' + shortText(latest.text, 100),
+        url: postLink(p.tid, p.pid),
+        key: 'floor:' + p.pid + ':' + latest.id
+      };
+    }
+
+    async function checkFloorPost(pid) {
+      var p = state.posts[pid];
+      if (!p) return;
+      p.pid = pid;
+      if (!p.initialized) {
+        var first = await fetchFloorPage(p.tid, pid, 1);
+        var items = first.items;
+        var asc = true;
+        if (items.length > 1) asc = items[0].id < items[items.length - 1].id;
+        var lastPage = 1;
+        if (asc && first.maxPage > 1) {
+          lastPage = first.maxPage;
+          var last = await fetchFloorPage(p.tid, pid, lastPage);
+          if (last.maxPage > lastPage) {
+            lastPage = last.maxPage;
+            last = await fetchFloorPage(p.tid, pid, lastPage);
+          }
+          items = last.items;
+        }
+        var maxId = 0;
+        for (var i = 0; i < items.length; i++) if (items[i].id > maxId) maxId = items[i].id;
+        p.asc = asc;
+        p.lastPage = lastPage;
+        p.lastReplyId = maxId;
+        p.initialized = true;
+        p.lastChecked = Date.now();
+        saveState();
+        return;
+      }
+
+      var res;
+      if (p.asc) {
+        var page = p.lastPage || 1;
+        res = await fetchFloorPage(p.tid, pid, page);
+        if (res.maxPage > page) {
+          page = res.maxPage;
+          res = await fetchFloorPage(p.tid, pid, page);
+          if (res.maxPage > page) {
+            page = res.maxPage;
+            res = await fetchFloorPage(p.tid, pid, page);
+          }
+        } else if (!res.items.length && page > 1) {
+          page = 1;
+          res = await fetchFloorPage(p.tid, pid, 1);
+        }
+        p.lastPage = page;
+      } else {
+        res = await fetchFloorPage(p.tid, pid, 1);
+        p.lastPage = 1;
+      }
+
+      var fresh = [];
+      var oldMax = p.lastReplyId || 0;
+      var currentMax = oldMax;
+      for (var j = 0; j < res.items.length; j++) {
+        var it = res.items[j];
+        if (it.id > oldMax && !isMeFloor(it)) fresh.push(it);
+        if (it.id > currentMax) currentMax = it.id;
+      }
+      var ev = fresh.length ? eventForFloor(p, fresh) : null;
+      p.lastReplyId = Math.max(p.lastReplyId || 0, currentMax);
+      p.lastChecked = Date.now();
+      saveState();
+      if (ev) deliver(ev);
+    }
+
+    async function pollFloors(manual) {
+      var pids = Object.keys(state.posts);
+      if (!pids.length) return 0;
+      pids.sort(function (a, b) {
+        return (state.posts[a].lastChecked || 0) - (state.posts[b].lastChecked || 0);
+      });
+      var limit = manual ? Math.min(pids.length, T.batchFloor * 2) : Math.min(pids.length, T.batchFloor);
+      var done = 0;
+      for (var i = 0; i < limit; i++) {
+        var pid = pids[i];
+        try {
+          await checkFloorPost(pid);
+          done++;
+        } catch (e) {
+          if (e && e.message === 'AUTH') throw e;
+        }
+        await sleep(350);
+      }
+      return done;
+    }
+
+    function hasUninitializedPosts() {
+      var keys = Object.keys(state.posts);
+      for (var i = 0; i < keys.length; i++) {
+        if (state.posts[keys[i]] && !state.posts[keys[i]].initialized) return true;
+      }
+      return false;
+    }
+
+    function updateUI() {
+      var labels = document.querySelectorAll('.klp-better-notify-label');
+      var text = '回复提醒：' + (state.enabled ? '开' : '关');
+      for (var i = 0; i < labels.length; i++) labels[i].textContent = text;
+    }
+
+    function requestSystemPermission() {
+      try {
+        if (typeof Notification !== 'function') return;
+        if (Notification.permission === 'default') {
+          var p = Notification.requestPermission();
+          if (p && typeof p.then === 'function') {
+            p.then(function (perm) {
+              if (perm === 'granted') toast('系统通知已开启');
+              else toast('系统通知未授权，会继续用页内提醒');
+            }).catch(function () {});
+          }
+        } else if (Notification.permission === 'denied') {
+          toast('系统通知已被拒绝，会继续用页内提醒');
+        }
+      } catch (e) {}
+    }
+
+    function toggle() {
+      state.enabled = !state.enabled;
+      saveState();
+      updateUI();
+      if (state.enabled) {
+        requestSystemPermission();
+        toast('回复提醒：开');
+        setTimeout(loop, 600);
+      } else {
+        toast('回复提醒：关');
+      }
+    }
+
+    async function checkNow() {
+      if (!state.enabled) {
+        toast('回复提醒已关闭，先在抽屉里开启');
+        return;
+      }
+      if (!ensureIdentity()) {
+        toast('请先登录论坛');
+        return;
+      }
+      if (pollBusy) {
+        toast('正在检查新回复…');
+        return;
+      }
+      toast('正在检查新回复…');
+      requestSystemPermission();
+      var wasInitialized = state.initialized;
+      pollBusy = true;
+      eventsThisRun = 0;
+      try {
+        await pollThreads();
+        await sleep(300);
+        await pollReplies();
+        await sleep(300);
+        if (state.threadsHasMore) await pollThreadsExtra();
+        if (state.repliesHasMore) await pollRepliesExtra();
+        await sleep(300);
+        await pollFirstPid(1);
+        await sleep(300);
+        await pollFloors(true);
+      } catch (e) {
+        if (e && e.message === 'AUTH') toast('登录状态失效，请重新登录论坛');
+        else toast('检查失败，请稍后再试');
+      }
+      pollBusy = false;
+      saveState();
+      updateUI();
+      if (hasUninitializedPosts()) {
+        state.lastFloor = 0;
+        saveState();
+      }
+      if (!wasInitialized && state.initialized) toast('提醒基线已建立，之后有新回复会提醒你');
+      else if (eventsThisRun > 0) toast('检查完成，发现 ' + eventsThisRun + ' 条新提醒');
+      else toast('检查完成，没有新回复');
+    }
+
+    async function loop() {
+      if (pollBusy || !state.enabled) return;
+      if (!document.body) return;
+      var now = Date.now();
+      var due = (!state.lastThreads || now - state.lastThreads >= T.threadsMs) ||
+        (!state.lastReplies || now - state.lastReplies >= T.repliesMs) ||
+        (!state.lastFirst || now - state.lastFirst >= T.firstMs) ||
+        (!state.lastFloor || now - state.lastFloor >= T.floorMs) ||
+        (state.threadsHasMore && (!state.lastExtraThreads || now - state.lastExtraThreads >= T.extraMs)) ||
+        (state.repliesHasMore && (!state.lastExtraReplies || now - state.lastExtraReplies >= T.extraMs));
+      if (!due) return;
+      if (!ensureIdentity()) return;
+      pollBusy = true;
+      try {
+        if (!state.lastThreads || now - state.lastThreads >= T.threadsMs) {
+          state.lastThreads = now;
+          saveState();
+          try { await pollThreads(); } catch (e) {
+            state.lastThreads = now - T.threadsMs + 60000;
+            saveState();
+          }
+          await sleep(350);
+        }
+        if (!state.lastReplies || now - state.lastReplies >= T.repliesMs) {
+          state.lastReplies = now;
+          saveState();
+          try { await pollReplies(); } catch (e) {
+            state.lastReplies = now - T.repliesMs + 60000;
+            saveState();
+          }
+          await sleep(350);
+        }
+        if (!state.lastFirst || now - state.lastFirst >= T.firstMs) {
+          state.lastFirst = now;
+          saveState();
+          try { await pollFirstPid(T.batchFirst); } catch (e) {
+            state.lastFirst = now - T.firstMs + 60000;
+            saveState();
+          }
+        }
+        if (!state.lastFloor || now - state.lastFloor >= T.floorMs) {
+          state.lastFloor = now;
+          saveState();
+          try { await pollFloors(false); } catch (e) {
+            state.lastFloor = now - T.floorMs + 60000;
+            saveState();
+          }
+          await sleep(350);
+        }
+        if (state.threadsHasMore && (!state.lastExtraThreads || now - state.lastExtraThreads >= T.extraMs)) {
+          state.lastExtraThreads = now;
+          saveState();
+          try { await pollThreadsExtra(); } catch (e) {
+            state.lastExtraThreads = now - T.extraMs + 60000;
+            saveState();
+          }
+          await sleep(300);
+        }
+        if (state.repliesHasMore && (!state.lastExtraReplies || now - state.lastExtraReplies >= T.extraMs)) {
+          state.lastExtraReplies = now;
+          saveState();
+          try { await pollRepliesExtra(); } catch (e) {
+            state.lastExtraReplies = now - T.extraMs + 60000;
+            saveState();
+          }
+        }
+      } finally {
+        if (hasUninitializedPosts()) {
+          state.lastFloor = 0;
+          saveState();
+        }
+        pollBusy = false;
+        saveState();
+      }
+    }
+
+    function start() {
+      if (loopTimer) clearInterval(loopTimer);
+      loopTimer = setInterval(function () { loop(); }, T.loopMs);
+      setTimeout(function () { loop(); }, 2500);
+      document.addEventListener('visibilitychange', function () {
+        if (!document.hidden) setTimeout(function () { loop(); }, 800);
+      });
+      updateUI();
+    }
+
+    notifyWatch = {
+      toggle: toggle,
+      checkNow: checkNow,
+      updateUI: updateUI,
+      start: start
+    };
+    start();
+  })();
+
+  /* ===================== 强制界面版本 ===================== */
+  (function uiModeWatchIIFE() {
+    'use strict';
+    var KEY = 'klp_better_ui_mode';
+    var GUARD_KEY = 'klp_better_ui_redirect';
+    var HAS_GM = typeof GM_getValue === 'function' && typeof GM_setValue === 'function';
+    var LABELS = { auto: '跟随论坛', mobile: '强制手机版', desktop: '强制电脑版' };
+    var state = loadState();
+    var suppressUntil = 0;
+    var checking = false;
+
+    function loadState() {
+      var v = null;
+      try {
+        v = HAS_GM ? GM_getValue(KEY, null) : localStorage.getItem(KEY);
+        if (typeof v === 'string') {
+          try { v = JSON.parse(v); } catch (e) { v = null; }
+        }
+      } catch (e) { v = null; }
+      var mode = v && typeof v === 'object' ? v.mode : 'auto';
+      if (mode !== 'auto' && mode !== 'mobile' && mode !== 'desktop') mode = 'auto';
+      var anchor = v && typeof v === 'object' ? v.anchor : '';
+      if (mode === 'auto') anchor = '';
+      if (mode !== 'auto' && anchor !== 'mobile' && anchor !== 'desktop') anchor = mode;
+      return { mode: mode, anchor: anchor };
+    }
+
+    function saveState() {
+      try {
+        if (HAS_GM) GM_setValue(KEY, state);
+        else localStorage.setItem(KEY, JSON.stringify(state));
+      } catch (e) {}
+    }
+
+    function labelOf(mode) {
+      return '界面：' + (LABELS[mode] || LABELS.auto);
+    }
+
+    function detectUi() {
+      try {
+        var mobile = !!document.querySelector('.comiis_sidenv_box, .comiis_foot_memu, .comiis_bodybg, .comiis_leftnv0, .comiis_leftnv3');
+        var desktop = !!document.querySelector('.klp-top, .klp-rail, .klp-main');
+        if (mobile && !desktop) return 'mobile';
+        if (desktop && !mobile) return 'desktop';
+        if (document.body && document.body.classList.contains('comiis_bodybg')) return 'mobile';
+        if (document.querySelector('.klp-top, .klp-rail')) return 'desktop';
+        return '';
+      } catch (e) {
+        return '';
+      }
+    }
+
+    function isGamePage() {
+      return /klpbbs_game-play\.html/.test(location.pathname) ||
+        /(?:^|[?&])id=klpbbs_game/.test(location.search);
+    }
+
+    function targetUrl(target) {
+      try {
+        var u = new URL(location.href);
+        u.searchParams.set('mobile', target === 'mobile' ? '2' : 'no');
+        return u.href;
+      } catch (e) {
+        return '';
+      }
+    }
+
+    function resetGuard() {
+      try { sessionStorage.removeItem(GUARD_KEY); } catch (e) {}
+    }
+
+    function guardNavigation() {
+      try {
+        var now = Date.now();
+        var rec = null;
+        try { rec = JSON.parse(sessionStorage.getItem(GUARD_KEY) || 'null'); } catch (e) { rec = null; }
+        if (rec && now - rec.at < 60000) {
+          rec.count = (rec.count || 1) + 1;
+          if (rec.count > 3) return false;
+        } else {
+          rec = { at: now, count: 1 };
+        }
+        sessionStorage.setItem(GUARD_KEY, JSON.stringify(rec));
+      } catch (e) {}
+      return true;
+    }
+
+    function enforce() {
+      if (state.mode === 'auto') return false;
+      if (Date.now() < suppressUntil) return false;
+      if (isGamePage()) return false;
+      var ui = detectUi();
+      if (!ui) return false;
+      if (ui === state.mode) {
+        resetGuard();
+        return false;
+      }
+      var target = targetUrl(state.mode);
+      if (!target || target === location.href) return false;
+      if (!guardNavigation()) return false;
+      location.replace(target);
+      return true;
+    }
+
+    function cycle() {
+      var ui = detectUi();
+      if (state.mode === 'auto') {
+        if (!ui) {
+          try { toast('当前页面无法识别界面版本'); } catch (e) {}
+          return;
+        }
+        state.anchor = ui;
+        state.mode = ui;
+      } else if (state.mode === state.anchor) {
+        state.mode = state.anchor === 'mobile' ? 'desktop' : 'mobile';
+      } else {
+        state.mode = 'auto';
+        state.anchor = '';
+      }
+      saveState();
+      updateUI();
+      suppressUntil = 0;
+      resetGuard();
+      try { toast(labelOf(state.mode), null, 1800); } catch (e) {}
+      if (state.mode !== 'auto') enforce();
+    }
+
+    function onDocumentClick(e) {
+      if (state.mode === 'auto') return;
+      if (!e || !e.target || typeof e.target.closest !== 'function') return;
+      var a = e.target.closest('a[href]');
+      if (!a) return;
+      var href = a.getAttribute('href') || '';
+      var text = (a.textContent || '').replace(/\s+/g, '');
+      var target = '';
+      if (/mobile=no(?:&|$)/.test(href) && /访问电脑版/.test(text)) target = 'desktop';
+      else if (/mobile=(?:yes|2)(?:&|$)/.test(href) && /手机版/.test(text)) target = 'mobile';
+      if (!target || target === state.mode) return;
+      state.mode = target;
+      state.anchor = target;
+      saveState();
+      updateUI();
+      suppressUntil = Date.now() + 2500;
+      resetGuard();
+      try { toast(labelOf(target), null, 1800); } catch (e) {}
+    }
+
+    function updateUI() {
+      var labels = document.querySelectorAll('.klp-better-uimode-label');
+      var text = labelOf(state.mode);
+      for (var i = 0; i < labels.length; i++) labels[i].textContent = text;
+    }
+
+    function check() {
+      if (checking) return;
+      checking = true;
+      try { enforce(); } catch (e) {}
+      checking = false;
+    }
+
+    function start() {
+      document.addEventListener('click', onDocumentClick, true);
+      document.addEventListener('DOMContentLoaded', check);
+      window.addEventListener('popstate', check);
+      window.addEventListener('hashchange', check);
+      ['pjax:end', 'pjax:complete', 'pjax:success'].forEach(function (name) {
+        document.addEventListener(name, check, true);
+      });
+      setInterval(check, 800);
+      updateUI();
+      check();
+    }
+
+    uiModeWatch = {
+      cycle: cycle,
+      updateUI: updateUI
+    };
+    start();
+  })();
+
   /* ===================== 页面监听 ===================== */
   function injectDomFeatures() {
     try { injectDrawerEntries(); } catch (e) {}
+    try { injectDesktopEntries(); } catch (e) {}
     try { injectSheetEntry(); } catch (e) {}
     try { initEditorEnhance(); } catch (e) {}
   }
