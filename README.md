@@ -30,8 +30,10 @@
    - 或用自带脚本管理器的浏览器（如 Via、X 浏览器）新建脚本并粘贴文件内容。
 2. 打开脚本地址安装：
    - 安装/更新地址：`https://raw.githubusercontent.com/YesNewBeeBar/better-klpbbs/main/better-klpbbs.user.js`
+   - 备用镜像：`https://cdn.jsdelivr.net/gh/YesNewBeeBar/better-klpbbs@main/better-klpbbs.user.js`
    - 仓库：`https://github.com/YesNewBeeBar/better-klpbbs`
 3. 确保浏览器已登录 klpbbs.com。脚本通过 `@updateURL` 自动检查更新。
+4. 安装后刷新一次论坛页面。
 
 > 如果之前装过独立的「自动签到」或「游乐场滚动修复」脚本，建议禁用旧脚本，避免重复执行。
 
