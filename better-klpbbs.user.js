@@ -436,9 +436,7 @@
   }
 
   function currentIsThread() {
-    if (/(?:[?&])action=newthread(?:&|$)/.test(location.search)) return true;
-    if (document.querySelector('#needsubject, input[name="subject"]')) return true;
-    return false;
+    return /(?:[?&])action=newthread(?:&|$)/.test(location.search);
   }
 
   function startWordPaste() {
@@ -631,7 +629,8 @@
       advItem = advLeaf.closest ? (advLeaf.closest('a, button, li, [role="button"]') || advLeaf) : advLeaf;
     }
     if (!advItem) {
-      advItem = row.querySelector('a:last-child') || row.lastElementChild;
+      var anchors = row.querySelectorAll('a');
+      advItem = anchors.length ? anchors[anchors.length - 1] : row.lastElementChild;
     }
     if (!advItem) return;
 
@@ -666,8 +665,14 @@
     panel.hidden = true;
     panel.innerHTML = panelHTML(currentIsThread());
 
+    var panelAnchor = row;
+    if (advItem && advItem.closest) {
+      var toolbarCard = advItem.closest('.comiis_post_ico');
+      if (toolbarCard) panelAnchor = toolbarCard;
+    }
+
     advItem.parentNode.insertBefore(more, advItem.nextSibling);
-    row.parentNode.insertBefore(panel, row.nextSibling);
+    panelAnchor.parentNode.insertBefore(panel, panelAnchor.nextSibling);
 
     function paint() {
       more.setAttribute('aria-expanded', panel.hidden ? 'false' : 'true');
