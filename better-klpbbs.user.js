@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         苦力怕论坛增强 (Better KLPBBS)
 // @namespace    https://github.com/YesNewBeeBar/better-klpbbs
-// @version      1.0.0
+// @version      1.0.1
 // @description  手机端苦力怕论坛增强：铁粒游乐场入口、自动签到、发帖/回帖高级工具栏、页面主题色、游乐场滚动修复
 // @author       YesNewBeeBar
 // @match        https://klpbbs.com/*
@@ -653,6 +653,17 @@
       if (!replaced) {
         var lbl = more.querySelector('em, span');
         if (lbl) lbl.textContent = '更多';
+      }
+    }
+    if (!advLeaf) {
+      // 速回工具栏的最后一项通常是「图片」按钮，克隆后去掉它的数量角标和功能类名
+      more.classList.remove('comiis_pictitle');
+      var direct = more.children;
+      for (var di = direct.length - 1; di >= 0; di--) {
+        var child = direct[di];
+        if (child.tagName === 'SPAN' && /^\s*\d+\s*$/.test(child.textContent || '')) {
+          more.removeChild(child);
+        }
       }
     }
     more.classList.add('klp-better-more');
