@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         苦力怕论坛增强 (Better KLPBBS)
 // @namespace    https://github.com/YesNewBeeBar/better-klpbbs
-// @version      1.0.3
+// @version      1.0.4
 // @description  手机端苦力怕论坛增强：铁粒游乐场入口、自动签到、发帖/回帖高级工具栏、页面主题色、游乐场滚动修复
 // @author       YesNewBeeBar
 // @match        https://klpbbs.com/*
@@ -698,6 +698,11 @@
           if (/(hidden|auto|scroll|clip)/.test(ov)) clip = node;
         }
         node = node.parentNode;
+      }
+      var fcs = window.getComputedStyle ? window.getComputedStyle(form) : null;
+      if (fcs) {
+        var fov = (fcs.overflowY || '') + ' ' + (fcs.overflowX || '');
+        if (/(hidden|auto|scroll|clip)/.test(fov)) clip = form;
       }
       if (clip && clip.parentNode) panelAnchor = clip;
     } else if (panelAnchor.closest && panelAnchor.closest('.swiper-wrapper')) {
